@@ -18,11 +18,18 @@ st.header("Quick Chat")
 st.write("Get instant answers to your software development and coding questions.")
 ask_book = st.checkbox("Ask the Pragmatic Programmer book?", value=False)
 
-# Ensure the session state is initialized
+# Initialize session state variables
 if "messages" not in st.session_state:
     initial_messages = [{"role": "system",
                          "content": prompts.quick_chat_system_prompt()}]
     st.session_state.messages = initial_messages
+
+# Track the current mode for message filtering
+if "current_mode" not in st.session_state:
+    st.session_state.current_mode = "regular" if not ask_book else "rag"
+
+# Update the current mode based on checkbox
+st.session_state.current_mode = "rag" if ask_book else "regular"
 
 # Print all messages in the session state
 for message in [m for m in st.session_state.messages if m["role"] != "system"]:

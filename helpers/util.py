@@ -6,11 +6,27 @@ from streamlit.delta_generator import DeltaGenerator
 import services.llm
 import services.rag
 
-async def run_conversation(messages: List[Dict[str, str]], message_placeholder: Union[DeltaGenerator, None] = None) \
+async def run_conversation(messages: List[Dict[str, str]], message_placeholder: Union[DeltaGenerator, None] = None, 
+                          current_mode: str = "regular") \
         -> Tuple[List[Dict[str, str]], str]:
     full_response = ""
-
-    chunks = services.llm.converse(messages)
+    
+    # Filter messages based on the current mode
+    filtered_messages = []
+    for msg in messages:
+        # Always include system messages
+        if msg.get("role") == "system":
+            filtered_messages.append(msg)
+        # Include messages that match the current mode or don't have a mode tag
+        elif not msg.get("mode") or msg.get("mode") == current_mode:
+            filtered_messages.append(msg)
+    
+    # Debug logging
+    print(f"Current mode: {current_mode}")
+    print(f"Original messages count: {len(messages)}")
+    print(f"Filtered messages count: {len(filtered_messages)}")
+    
+    chunks = services.llm.converse(filtered_messages)
     chunk = await anext(chunks, "END OF CHAT")
     while chunk != "END OF CHAT":
         print(f"Received chunk from LLM service: {chunk}")
@@ -27,13 +43,20 @@ async def run_conversation(messages: List[Dict[str, str]], message_placeholder: 
     if message_placeholder is not None:
         message_placeholder.code(full_response)
 
-    messages.append({"role": "assistant", "content": full_response})
+    # Add the mode tag to the assistant's response
+    messages.append({"role": "assistant", "content": full_response, "mode": current_mode})
     return messages, full_response
 
 
 # Chat with the LLM, and update the messages list with the response.
 # Handles the chat UI and partial responses along the way.
 async def chat(messages, prompt):
+    # Get the current mode from session state
+    current_mode = st.session_state.get("current_mode", "regular")
+    
+    # Add the user's message with mode tag
+    messages.append({"role": "user", "content": prompt, "mode": current_mode})
+    
     with st.chat_message("user"):
         st.markdown(prompt)
 
@@ -44,7 +67,7 @@ async def chat(messages, prompt):
         # Step 1: Display spinner while processing the response
         with spinner_placeholder:
             with st.spinner("Receiving response..."):
-                messages, response = await run_conversation(messages, message_placeholder)
+                messages, response = await run_conversation(messages, message_placeholder, current_mode)
 
         message_placeholder.empty()  # Clear the streamed chunks
         spinner_placeholder.empty()  # Clear the spinner
@@ -66,8 +89,8 @@ async def ask_book(messages, prompt):
     Returns:
         The updated chat history
     """
-    # Add the user's question to the messages list first
-    messages.append({"role": "user", "content": prompt})
+    # Add the user's question to the messages list with rag mode tag
+    messages.append({"role": "user", "content": prompt, "mode": "rag"})
     
     # 1. Display user message
     with st.chat_message("user"):
@@ -111,12 +134,13 @@ async def ask_book(messages, prompt):
         {image_html}
         """
         
-        # 6. Update chat history
-        messages.append({"role": "assistant", "content": answer})
+        # 6. Update chat history with mode tags
+        messages.append({"role": "assistant", "content": answer, "mode": "rag"})
         messages.append({
             "role": "evidence",
             "content": evidence,
-            "page_number": page_number
+            "page_number": page_number,
+            "mode": "rag"
         })
         
         st.session_state.messages = messages
